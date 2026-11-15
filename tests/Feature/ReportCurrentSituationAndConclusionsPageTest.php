@@ -70,10 +70,10 @@ it('renders the single-bird current situation page with fixed labels and dynamic
 
     expect($html)->toContain('Situación actual y conclusiones')
         ->and($html)->toContain('Población al último día de servicio:')
-        ->and($html)->toContain('3 Palomas domésticas.')
+        ->and($html)->toContain('2 Palomas domésticas.')
         ->and($html)->toContain('Se realizó un control biológico en la totalidad del predio')
         ->and($html)->toContain('Asimismo, se trabajó sobre los factores')
-        ->and($html)->toContain('La población de aves ha disminuido en un 97.60%')
+        ->and($html)->toContain('La población de aves ha disminuido en un 98.40%')
         ->and($html)->toContain('Capturas con cetrería o métodos alternativos: 1 Paloma doméstica (<em>Columba livia</em>)')
         ->and($html)->toContain('Capturas con trampas: 0 Palomas domésticas (<em>Columba livia</em>).')
         ->and($html)->toContain('Se retiraron 0 nidos.')

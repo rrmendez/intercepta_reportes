@@ -91,7 +91,7 @@ it('takes the baseline from the first day with an actual count', function (): vo
         ->and($result['reduction_percentage'])->toBe('75.00');
 });
 
-it('builds current situation metrics from historical baseline and period totals', function (): void {
+it('builds current situation metrics from historical baseline and the last counted day', function (): void {
     $client = Client::query()->create([
         'name' => 'Conaprole Planta Industrial Nº 11',
         'active' => true,
@@ -145,9 +145,9 @@ it('builds current situation metrics from historical baseline and period totals'
     );
 
     expect($result['population_entries'])->toBe([
-        ['quantity' => 3, 'name' => 'Palomas domésticas', 'scientific_name' => 'Columba livia'],
+        ['quantity' => 2, 'name' => 'Palomas domésticas', 'scientific_name' => 'Columba livia'],
     ])
-        ->and($result['reduction_percentage'])->toBe('97.60')
+        ->and($result['reduction_percentage'])->toBe('98.40')
         ->and($result['falconry_captures'])->toBe([
             ['quantity' => 1, 'name' => 'Paloma doméstica', 'scientific_name' => 'Columba livia'],
         ])
@@ -300,4 +300,55 @@ it('builds initial population entries from the first visit day baseline', functi
             'poblacion_inicial' => 125,
         ],
     ]);
+});
+
+it('reports the closing population from the last counted day instead of summing the period', function (): void {
+    $client = Client::query()->create([
+        'name' => 'Cliente Cierre',
+        'active' => true,
+        'import_mode' => ClientImportMode::SingleSectorSingleBird,
+    ]);
+
+    $location = Location::query()->create([
+        'client_id' => $client->id,
+        'name' => 'Planta central',
+        'active' => true,
+    ]);
+
+    $birdType = BirdType::query()->where('slug', 'palomas')->firstOrFail();
+    $employee = Employee::query()->create(['name' => 'Tecnico', 'active' => true]);
+
+    $periodReports = collect([
+        ['date' => '2026-11-02', 'quantity' => 40],
+        ['date' => '2026-11-09', 'quantity' => 25],
+        ['date' => '2026-11-16', 'quantity' => 10],
+        ['date' => '2026-11-23', 'quantity' => 0],
+    ])->flatMap(fn (array $visit) => seedCurrentSituationVisitReports(
+        client: $client,
+        location: $location,
+        birdType: $birdType,
+        employee: $employee,
+        date: $visit['date'],
+        quantity: $visit['quantity'],
+        observation: 'Control del periodo',
+    ));
+
+    $notPerformedLastDay = $periodReports->last();
+
+    VisitReport::query()->whereKey($notPerformedLastDay->getKey())->update([
+        'quantity' => null,
+        'count_status' => VisitCountStatus::NotPerformed->value,
+    ]);
+
+    $periodReports = VisitReport::query()
+        ->with(['visit', 'birdType'])
+        ->whereKey($periodReports->pluck('id')->all())
+        ->get();
+
+    $result = app(ReportCurrentSituationAndConclusionsBuilder::class)->build($periodReports, collect());
+
+    expect($result['population_entries'])->toBe([
+        ['quantity' => 10, 'name' => 'Palomas domésticas', 'scientific_name' => 'Columba livia'],
+    ])
+        ->and($result['reduction_percentage'])->toBe('75.00');
 });

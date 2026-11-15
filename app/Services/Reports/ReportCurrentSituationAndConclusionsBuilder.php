@@ -77,12 +77,15 @@ final class ReportCurrentSituationAndConclusionsBuilder
 
         $baselineReports = $this->baselineReports($periodVisitReports, $historicalVisitReports);
         $birdTypes = $this->birdTypesFromReports($periodVisitReports, $historicalVisitReports);
+        $lastCountedDayReports = $this->lastCountedVisitDayReports($periodVisitReports);
         $initialQuantity = $this->totalQuantity($baselineReports);
-        $periodQuantity = $this->totalQuantity($periodVisitReports);
+        $finalQuantity = $this->totalQuantity($lastCountedDayReports);
 
         return [
-            'population_entries' => $this->populationEntries($periodVisitReports, $historicalVisitReports),
-            'reduction_percentage' => $this->reductionPercentage($initialQuantity, $periodQuantity),
+            'population_entries' => $this->populationEntries($lastCountedDayReports, $birdTypes),
+            'reduction_percentage' => $lastCountedDayReports->isEmpty()
+                ? null
+                : $this->reductionPercentage($initialQuantity, $finalQuantity),
             'falconry_captures' => $this->captureEntries($periodVisitReports, $birdTypes, falconry: true),
             'trap_captures' => $this->captureEntries($periodVisitReports, $birdTypes, falconry: false),
             'nests_removed' => $this->nestsRemovedCount($periodVisitReports),
@@ -114,6 +117,26 @@ final class ReportCurrentSituationAndConclusionsBuilder
     private function firstVisitDayReports(Collection $visitReports): Collection
     {
         foreach ($this->sortedVisitDayKeys($visitReports) as $dayKey) {
+            $dayReports = $this->reportsForDay($visitReports, $dayKey);
+
+            if ($this->onlyCounted($dayReports)->isNotEmpty()) {
+                return $dayReports;
+            }
+        }
+
+        return collect();
+    }
+
+    /**
+     * La poblacion al cierre es la del ultimo dia del periodo con al menos un
+     * conteo real, simetrica a la linea base del primer dia.
+     *
+     * @param  Collection<int, VisitReport>  $visitReports
+     * @return Collection<int, VisitReport>
+     */
+    private function lastCountedVisitDayReports(Collection $visitReports): Collection
+    {
+        foreach (array_reverse($this->sortedVisitDayKeys($visitReports)) as $dayKey) {
             $dayReports = $this->reportsForDay($visitReports, $dayKey);
 
             if ($this->onlyCounted($dayReports)->isNotEmpty()) {
@@ -189,19 +212,17 @@ final class ReportCurrentSituationAndConclusionsBuilder
     }
 
     /**
-     * @param  Collection<int, VisitReport>  $periodVisitReports
-     * @param  Collection<int, VisitReport>  $historicalVisitReports
+     * @param  Collection<int, VisitReport>  $lastCountedDayReports
+     * @param  Collection<int, BirdType>  $birdTypes
      * @return list<array{quantity: int, name: string, scientific_name: string}>
      */
-    private function populationEntries(Collection $periodVisitReports, Collection $historicalVisitReports): array
+    private function populationEntries(Collection $lastCountedDayReports, Collection $birdTypes): array
     {
-        $birdTypes = $this->birdTypesFromReports($periodVisitReports, $historicalVisitReports);
-
         if ($birdTypes->isEmpty()) {
             return [];
         }
 
-        $quantitiesByBirdType = $this->quantitiesByBirdType($periodVisitReports)
+        $quantitiesByBirdType = $this->quantitiesByBirdType($lastCountedDayReports)
             ->keyBy(fn (array $entry): int => (int) $entry['bird_type']->getKey());
 
         return $birdTypes
