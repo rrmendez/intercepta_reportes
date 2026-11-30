@@ -224,6 +224,56 @@ it('deletes previous historic imports before re-importing', function () {
     }
 });
 
+it('keeps previous historic imports and only imports missing files with only missing', function () {
+    foreach (['APM', 'Alur'] as $clientName) {
+        $client = Client::query()->create(['name' => $clientName, 'active' => true]);
+        Location::query()->create(['client_id' => $client->id, 'name' => $clientName, 'active' => true]);
+    }
+
+    $firstDirectory = createTempHistoricDirectory([
+        ' APM.xls' => [
+            [41219, 45],
+        ],
+    ]);
+
+    $secondDirectory = createTempHistoricDirectory([
+        'APM.xls' => [
+            [41219, 99],
+            [41221, 99],
+        ],
+        'Alur.xls' => [
+            [41219, 30],
+        ],
+    ]);
+
+    try {
+        app(HistoricVisitImportService::class)->processDirectory($firstDirectory, dryRun: false);
+        $apmVisitId = Visit::query()->value('id');
+
+        $summary = app(HistoricVisitImportService::class)->processDirectory($secondDirectory, dryRun: false, onlyMissing: true);
+
+        expect($summary['previous_historic_imports'])->toBe(0)
+            ->and($summary['successful_files'])->toBe(1)
+            ->and($summary['skipped_files'])->toBe(1)
+            ->and($summary['clients_imported'])->toBe(['Alur'])
+            ->and(Visit::query()->whereKey($apmVisitId)->exists())->toBeTrue()
+            ->and(Visit::query()->count())->toBe(2)
+            ->and(VisitImport::query()->count())->toBe(2)
+            ->and(VisitReport::query()->where('quantity', 99)->exists())->toBeFalse();
+    } finally {
+        deleteDirectoryRecursive($firstDirectory);
+        deleteDirectoryRecursive($secondDirectory);
+    }
+});
+
+it('passes the only missing option from the command to the queued job', function () {
+    Queue::fake();
+
+    $this->artisan('historico:import', ['--queue' => true, '--only-missing' => true])->assertSuccessful();
+
+    Queue::assertPushed(ProcessHistoricVisitImportsJob::class, fn (ProcessHistoricVisitImportsJob $job): bool => $job->onlyMissing && $job->dryRun);
+});
+
 it('skips rows when the client already has a visit on that date', function () {
     $client = Client::query()->create([
         'name' => 'APM',

@@ -34,17 +34,24 @@ final class HistoricVisitImportService
     ) {}
 
     /**
+     * Con `$onlyMissing` no se borra ninguna importacion historica previa y se
+     * omiten los archivos que ya tienen una; sin el, se reemplaza todo el historico.
+     *
      * @return array<string, mixed>
      */
-    public function processDirectory(string $directory, bool $dryRun = true, ?int $userId = null): array
+    public function processDirectory(string $directory, bool $dryRun = true, ?int $userId = null, bool $onlyMissing = false): array
     {
         if (! File::isDirectory($directory)) {
             throw new RuntimeException('El directorio no existe: '.$directory);
         }
 
-        $previousHistoricCleanup = $dryRun
-            ? $this->countPreviousHistoricImports()
-            : $this->deletePreviousHistoricImports();
+        $previousHistoricCleanup = match (true) {
+            $onlyMissing => ['imports' => 0, 'visits' => 0],
+            $dryRun => $this->countPreviousHistoricImports(),
+            default => $this->deletePreviousHistoricImports(),
+        };
+
+        $alreadyImportedFilenames = $onlyMissing ? $this->historicallyImportedFilenames() : [];
 
         $files = collect(File::files($directory))
             ->filter(fn (\SplFileInfo $file): bool => in_array(strtolower($file->getExtension()), ['xls', 'xlsx'], true))
@@ -66,7 +73,9 @@ final class HistoricVisitImportService
         $clientsFailed = [];
 
         foreach ($files as $file) {
-            $result = $this->processFile($file->getPathname(), $dryRun, $userId);
+            $result = isset($alreadyImportedFilenames[trim($file->getFilename())])
+                ? $this->alreadyImportedFileResult($file->getFilename())
+                : $this->processFile($file->getPathname(), $dryRun, $userId);
             $fileResults[] = $result;
 
             if ($result['status'] === 'success') {
@@ -98,6 +107,7 @@ final class HistoricVisitImportService
 
         return [
             'dry_run' => $dryRun,
+            'only_missing' => $onlyMissing,
             'directory' => $directory,
             'previous_historic_imports' => $previousHistoricCleanup['imports'] ?? 0,
             'previous_historic_visits' => $previousHistoricCleanup['visits'] ?? 0,
@@ -383,6 +393,40 @@ final class HistoricVisitImportService
         throw new RuntimeException(
             'No existe un cliente registrado con el nombre "'.$clientDisplayName.'". Registre el cliente y sus secciones antes de importar.',
         );
+    }
+
+    /**
+     * @return array<string, true>
+     */
+    private function historicallyImportedFilenames(): array
+    {
+        return VisitImport::query()
+            ->whereIn('id', $this->historicImportIds()->all())
+            ->pluck('original_filename')
+            ->mapWithKeys(fn (string $filename): array => [trim($filename) => true])
+            ->all();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function alreadyImportedFileResult(string $filename): array
+    {
+        return [
+            'status' => 'skipped',
+            'filename' => $filename,
+            'client_name' => $this->safeClientNameFromFilename($filename),
+            'reason' => 'Ya tiene una importacion historica.',
+            'total_rows' => 0,
+            'valid_rows' => 0,
+            'invalid_rows' => 0,
+            'persisted_rows' => 0,
+            'skipped_rows' => 0,
+            'skipped_existing_dates' => 0,
+            'visit_reports' => 0,
+            'errors' => [],
+            'warnings' => [],
+        ];
     }
 
     /**

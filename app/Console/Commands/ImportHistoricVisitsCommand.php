@@ -12,6 +12,7 @@ class ImportHistoricVisitsCommand extends Command
                             {--dry-run : Simula la importacion sin guardar datos}
                             {--execute : Ejecuta la importacion real}
                             {--directory= : Directorio con archivos historicos (default: historico/)}
+                            {--only-missing : No borra el historico existente; solo importa archivos sin importacion historica previa}
                             {--queue : Encolar el job en lugar de ejecutarlo en linea}
                             {--user= : ID de usuario para notificacion al finalizar}';
 
@@ -23,14 +24,16 @@ class ImportHistoricVisitsCommand extends Command
         $directory = $this->resolveDirectory();
         $userId = $this->option('user') !== null ? (int) $this->option('user') : null;
 
+        $onlyMissing = (bool) $this->option('only-missing');
+
         if ($this->option('queue')) {
-            ProcessHistoricVisitImportsJob::dispatch($dryRun, $userId, $directory);
+            ProcessHistoricVisitImportsJob::dispatch($dryRun, $userId, $directory, $onlyMissing);
             $this->info('Job de importacion historica encolado.'.($dryRun ? ' (dry-run)' : ' (ejecucion real)'));
 
             return self::SUCCESS;
         }
 
-        $summary = $historicVisitImportService->processDirectory($directory, $dryRun, $userId);
+        $summary = $historicVisitImportService->processDirectory($directory, $dryRun, $userId, $onlyMissing);
         $this->renderSummary($summary);
 
         return ($summary['failed_files'] ?? 0) > 0 ? self::FAILURE : self::SUCCESS;
@@ -63,7 +66,9 @@ class ImportHistoricVisitsCommand extends Command
         $this->line('Fechas ya registradas (omitidas): '.($summary['total_skipped_existing_dates'] ?? 0));
         $this->line('Reportes de visita: '.($summary['total_visit_reports'] ?? 0));
         $this->line(
-            ($summary['dry_run'] ? 'Importaciones historicas previas a reemplazar: ' : 'Importaciones historicas eliminadas: ')
+            ($summary['only_missing'] ?? false)
+            ? 'Importaciones historicas previas: se conservan (--only-missing)'
+            : ($summary['dry_run'] ? 'Importaciones historicas previas a reemplazar: ' : 'Importaciones historicas eliminadas: ')
             .($summary['previous_historic_imports'] ?? 0)
             .' ('.($summary['previous_historic_visits'] ?? 0).' visitas)',
         );

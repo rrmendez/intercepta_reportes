@@ -25,6 +25,7 @@ class ProcessHistoricVisitImportsJob implements ShouldQueue
         public bool $dryRun = true,
         public ?int $userId = null,
         public ?string $directory = null,
+        public bool $onlyMissing = false,
     ) {}
 
     public function handle(HistoricVisitImportService $historicVisitImportService): array
@@ -32,7 +33,7 @@ class ProcessHistoricVisitImportsJob implements ShouldQueue
         $directory = $this->directory ?? base_path('historico');
 
         try {
-            $summary = $historicVisitImportService->processDirectory($directory, $this->dryRun, $this->userId);
+            $summary = $historicVisitImportService->processDirectory($directory, $this->dryRun, $this->userId, $this->onlyMissing);
 
             Log::info('Importacion historica de visitas finalizada.', [
                 'dry_run' => $this->dryRun,
