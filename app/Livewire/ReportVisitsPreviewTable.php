@@ -82,6 +82,7 @@ class ReportVisitsPreviewTable extends TableComponent
                     $spreadsheet->columnsForClientId($this->clientId),
                 );
             })
+            ->defaultSort('date_init', 'asc')
             ->filters(
                 $spreadsheet->spreadsheetFilters($this->clientId, [
                     'date_from' => $this->dateFrom,
@@ -101,8 +102,8 @@ class ReportVisitsPreviewTable extends TableComponent
     {
         return Visit::query()
             ->with(['employee', 'visitReports'])
-            ->orderByDesc('date_init')
-            ->orderByDesc('id');
+            ->orderBy('date_init')
+            ->orderBy('id');
     }
 
     private function syncReportModalRangeSession(): void

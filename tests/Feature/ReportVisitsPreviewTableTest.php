@@ -87,6 +87,30 @@ it('lists visits for the client and date range using the shared spreadsheet tabl
         ->assertSee('Visita en rango');
 });
 
+it('lists visits from oldest to newest', function (): void {
+    $user = User::factory()->create();
+    $user->assignRole('Admin');
+
+    $client = Client::query()->create(['name' => 'Cliente Orden', 'active' => true]);
+    $employee = Employee::query()->create(['name' => 'Operario Orden', 'active' => true]);
+
+    $visits = collect(['2026-05-20 08:00:00', '2026-05-05 08:00:00', '2026-05-12 08:00:00'])
+        ->map(fn (string $dateInit): Visit => Visit::query()->create([
+            'client_id' => $client->id,
+            'employee_id' => $employee->id,
+            'date_init' => $dateInit,
+            'status' => VisitStatus::Completed,
+        ]));
+
+    Livewire::actingAs($user)
+        ->test(ReportVisitsPreviewTable::class, [
+            'clientId' => $client->id,
+            'dateFrom' => '2026-05-01',
+            'dateUntil' => '2026-05-31',
+        ])
+        ->assertCanSeeTableRecords($visits->sortBy('date_init')->values(), inOrder: true);
+});
+
 it('updates a quantity cell like the spreadsheet view', function (): void {
     $user = User::factory()->create();
     $user->assignRole('Admin');
